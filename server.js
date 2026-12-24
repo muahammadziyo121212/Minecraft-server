@@ -3,23 +3,38 @@ const crypto = require('crypto')
 const fs = require('fs')
 const { createCompanion } = require('./bot')
 
-const { UPSTASH_REDIS_REST_URL: RURL, UPSTASH_REDIS_REST_TOKEN: RTOKEN } = process.env
+const { TURSO_DATABASE_URL: TURL, TURSO_AUTH_TOKEN: TTOKEN } = process.env
 const MAX_BOTS = Number(process.env.MAX_BOTS || 2)
 let db = { users: {} }
 const sessions = new Map(); const bots = new Map(); const polls = new Map(); const tries = new Map()
 
 // ---------- saqlash ----------
-async function redis (cmd) {
-  const r = await fetch(RURL, { method: 'POST', headers: { Authorization: 'Bearer ' + RTOKEN }, body: JSON.stringify(cmd) })
-  if (!r.ok) throw new Error('Redis ' + r.status)
-  return (await r.json()).result
+// Turso HTTP API
+async function sql (query, args = []) {
+  const r = await fetch(TURL.trim().replace(/^libsql:/, 'https:') + '/v2/pipeline', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + TTOKEN.trim(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requests: [
+      { type: 'execute', stmt: { sql: query, args: args.map(value => ({ type: 'text', value })) } },
+      { type: 'close' }
+    ] }),
+    signal: AbortSignal.timeout(15000)
+  })
+  if (!r.ok) throw new Error('Turso ' + r.status)
+  const first = (await r.json()).results[0]
+  if (first.type !== 'ok') throw new Error('Turso: ' + first.error.message)
+  return first.response.result.rows
 }
 async function load () {
-  if (RURL) db = JSON.parse(await redis(['GET', 'mcpanel']) || '{"users":{}}')
-  else if (fs.existsSync('db.json')) db = JSON.parse(fs.readFileSync('db.json', 'utf8'))
+  if (TURL) {
+    await sql('CREATE TABLE IF NOT EXISTS panel (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
+    const rows = await sql('SELECT data FROM panel WHERE id = ?', ['db'])
+    if (rows.length) db = JSON.parse(rows[0][0].value)
+    console.log('Turso ulandi')
+  } else if (fs.existsSync('db.json')) db = JSON.parse(fs.readFileSync('db.json', 'utf8'))
 }
 async function save () {
-  if (RURL) await redis(['SET', 'mcpanel', JSON.stringify(db)])
+  if (TURL) await sql('INSERT INTO panel (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data', ['db', JSON.stringify(db)])
   else fs.writeFileSync('db.json', JSON.stringify(db))
 }
 
