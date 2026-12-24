@@ -1,0 +1,12 @@
+{
+  "name": "mc-companion-panel",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": "22.x" },
+  "dependencies": {
+    "mineflayer": "4.39.1",
+    "mineflayer-pathfinder": "2.4.5"
+  }
+}
